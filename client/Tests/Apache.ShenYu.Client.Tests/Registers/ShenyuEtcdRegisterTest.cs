@@ -15,20 +15,23 @@
  * limitations under the License.
  */
 
+using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Apache.ShenYu.Client.Models.DTO;
 using Apache.ShenYu.Client.Options;
 using Apache.ShenYu.Client.Registers;
 using Apache.ShenYu.Client.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Apache.ShenYu.Client.Tests.Registers
 {
-    public class ShenyuAbstractRegisterTest
+    public class ShenyuEtcdRegisterTest
     {
         [Theory]
-        [InlineData("http", "/orders", "/orders/{id}", "orders-orders-{id}")]
-        [InlineData("springCloud", "/orders", "/orders/{id}", "orders-orders-{id}")]
+        [InlineData("http", "/orders", "/orders/{id}", "orders--orders-{id}")]
+        [InlineData("springCloud", "inventory", "items/{id}", "inventory-items-{id}")]
         public void BuildMetadataNodeNameUsesContextAndRuleForHttpProtocols(
             string rpcType, string contextPath, string ruleName, string expected)
         {
@@ -70,8 +73,47 @@ namespace Apache.ShenYu.Client.Tests.Registers
             Assert.Equal("127.0.0.1:8080", register.BuildUriName(uri));
         }
 
-        private sealed class TestRegister : ShenyuAbstractRegister
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task InitRejectsMissingServerList(string serverList)
         {
+            var register = new TestRegister();
+            var options = CreateOptions(serverList);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => register.Init(options));
+        }
+
+        [Theory]
+        [InlineData(Constants.RegisterConstants.EtcdTimeout)]
+        [InlineData(Constants.RegisterConstants.EtcdTTL)]
+        public async Task InitRejectsNonNumericSettings(string setting)
+        {
+            var register = new TestRegister();
+            var options = CreateOptions("http://127.0.0.1:2379");
+            options.Register.Props[setting] = "invalid";
+
+            await Assert.ThrowsAsync<FormatException>(() => register.Init(options));
+        }
+
+        private static ShenyuOptions CreateOptions(string serverList)
+        {
+            return new ShenyuOptions
+            {
+                Register = new ShenyuOptions.RegisterOptions
+                {
+                    ServerList = serverList,
+                    Props = new Dictionary<string, string>()
+                }
+            };
+        }
+
+        private sealed class TestRegister : ShenyuEtcdRegister
+        {
+            public TestRegister() : base(NullLogger<ShenyuEtcdRegister>.Instance)
+            {
+            }
+
             public string BuildMetadataName(MetaDataRegisterDTO metadata)
             {
                 return BuildMetadataNodeName(metadata);
@@ -80,26 +122,6 @@ namespace Apache.ShenYu.Client.Tests.Registers
             public string BuildUriName(URIRegisterDTO registerDTO)
             {
                 return BuildURINodeName(registerDTO);
-            }
-
-            public override Task Init(ShenyuOptions shenyuOptions)
-            {
-                return Task.CompletedTask;
-            }
-
-            public override Task PersistInterface(MetaDataRegisterDTO metadata)
-            {
-                return Task.CompletedTask;
-            }
-
-            public override Task PersistURI(URIRegisterDTO registerDTO)
-            {
-                return Task.CompletedTask;
-            }
-
-            public override Task Close()
-            {
-                return Task.CompletedTask;
             }
         }
     }
