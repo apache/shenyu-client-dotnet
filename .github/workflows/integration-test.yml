@@ -31,6 +31,8 @@ jobs:
     #          - consul
     #          - nacos
     runs-on: ubuntu-22.04
+    env:
+      COMPOSE_FILE: ./build/docker-compose-${{ matrix.case }}.yml
     steps:
       - uses: actions/checkout@v4.2.2
         with:
@@ -55,12 +57,10 @@ jobs:
           cd ./examples/AspNetCoreExample/
           docker build -t dotnet-example .
 
-      - name: Run docker compose
+      - name: Start integration services
+        id: compose
         if: env.SKIP_CI != 'true'
-        uses: hoverkraft-tech/compose-action@v2.0.1
-        with:
-          compose-file: ./build/docker-compose-${{ matrix.case }}.yml 
-          up-flags: -d
+        run: docker compose up -d
 
       # replace with check health step
       - name: Run tests
@@ -69,3 +69,7 @@ jobs:
           sleep 30s
           cd client/Tests/Apache.ShenYu.IntegrationTests
           dotnet test
+
+      - name: Stop integration services
+        if: always() && steps.compose.outcome != 'skipped'
+        run: docker compose down
